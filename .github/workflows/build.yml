@@ -1,0 +1,51 @@
+name: Build Orbit Linux
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish the tested 1.0.0 package
+        default: false
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: mkdir shots
+      - name: Test the actual Orbit window
+        env:
+          ORBIT_SHOTS: shots
+        run: xvfb-run -a npm run smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orbit-screenshots
+          path: shots/*.png
+          if-no-files-found: error
+      - run: npm run pack
+      - name: Create and check the archive
+        run: |
+          test -x release/Orbit-linux-x64/Orbit
+          test -s release/Orbit-linux-x64/resources/app.asar
+          tar czf Orbit-1.0.0-linux-x64.tar.gz -C release Orbit-linux-x64
+          gzip -t Orbit-1.0.0-linux-x64.tar.gz
+      - name: Publish the verified build
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum Orbit-1.0.0-linux-x64.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.0.0 Orbit-1.0.0-linux-x64.tar.gz SHA256SUMS.txt --target "$GITHUB_SHA" --title 'Orbit 1.0.0 for Linux' --notes-file RELEASE.md
